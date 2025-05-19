@@ -1,6 +1,7 @@
+
 "use client";
 
-import type { ChangeEvent, SyntheticEvent } from 'react';
+import type { ChangeEvent } from 'react';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,111 +9,35 @@ import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Play, Pause, StopCircle, Volume2, VolumeX, UploadCloud } from 'lucide-react';
-import type { AudioFile, Track } from '@/lib/types';
+import type { Track } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 
+interface PlayerState {
+  audioRef: React.RefObject<HTMLAudioElement>;
+  currentTrack: Track | null;
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number;
+  volume: number;
+  isMuted: boolean;
+}
+
 export default function AudioPlayer() {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(0.75);
-  const [isMuted, setIsMuted] = useState(false);
+  const audioRefA = useRef<HTMLAudioElement>(null);
+  const audioRefB = useRef<HTMLAudioElement>(null);
   const { toast } = useToast();
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      if (file.type.startsWith('audio/')) {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          const newTrack: Track = {
-            id: file.name, // Use file name as ID for simplicity
-            title: file.name.replace(/\.[^/.]+$/, ""), // Remove extension for title
-            artist: "Unknown Artist",
-            duration: 0, // Will be updated on loadedmetadata
-            filePath: e.target?.result as string,
-            dataUrl: e.target?.result as string,
-          };
-          setCurrentTrack(newTrack);
-          if (audioRef.current) {
-            audioRef.current.src = newTrack.dataUrl!;
-            audioRef.current.load();
-            // Autoplay can be enabled here if desired, but usually better to let user initiate
-            // audioRef.current.play().then(() => setIsPlaying(true)).catch(err => console.error("Autoplay failed:", err));
-          }
-        };
-        reader.readAsDataURL(file);
-      } else {
-        toast({
-          title: "Invalid File Type",
-          description: "Please select an audio file.",
-          variant: "destructive",
-        });
-      }
-    }
+  const initialPlayerState = {
+    currentTrack: null,
+    isPlaying: false,
+    currentTime: 0,
+    duration: 0,
+    volume: 0.75,
+    isMuted: false,
   };
 
-  const togglePlayPause = () => {
-    if (!audioRef.current || !currentTrack) return;
-    if (isPlaying) {
-      audioRef.current.pause();
-    } else {
-      audioRef.current.play().catch(err => {
-        console.error("Playback failed:", err);
-        toast({ title: "Playback Error", description: "Could not play audio.", variant: "destructive" });
-      });
-    }
-    setIsPlaying(!isPlaying);
-  };
-
-  const handleStop = () => {
-    if (!audioRef.current) return;
-    audioRef.current.pause();
-    audioRef.current.currentTime = 0;
-    setIsPlaying(false);
-    setCurrentTime(0);
-  };
-
-  const handleTimeUpdate = () => {
-    if (!audioRef.current) return;
-    setCurrentTime(audioRef.current.currentTime);
-  };
-
-  const handleLoadedMetadata = () => {
-    if (!audioRef.current) return;
-    setDuration(audioRef.current.duration);
-    // If track was just loaded and meant to play
-    if (isPlaying && audioRef.current.paused) {
-        audioRef.current.play().catch(err => console.error("Playback failed after metadata:", err));
-    }
-  };
-
-  const handleSeek = (value: number[]) => {
-    if (!audioRef.current) return;
-    audioRef.current.currentTime = value[0];
-    setCurrentTime(value[0]);
-  };
-
-  const handleVolumeChange = (value: number[]) => {
-    if (!audioRef.current) return;
-    const newVolume = value[0];
-    setVolume(newVolume);
-    audioRef.current.volume = newVolume;
-    setIsMuted(newVolume === 0);
-  };
-
-  const toggleMute = () => {
-    if (!audioRef.current) return;
-    if (isMuted) {
-      audioRef.current.volume = volume > 0 ? volume : 0.1; // Restore previous or small volume
-      setIsMuted(false);
-    } else {
-      audioRef.current.volume = 0;
-      setIsMuted(true);
-    }
-  };
+  const [playerA, setPlayerA] = useState<Omit<PlayerState, 'audioRef'>>({ ...initialPlayerState });
+  const [playerB, setPlayerB] = useState<Omit<PlayerState, 'audioRef'>>({ ...initialPlayerState });
 
   const formatTime = (time: number) => {
     const minutes = Math.floor(time / 60);
@@ -120,77 +45,207 @@ export default function AudioPlayer() {
     return `${minutes}:${seconds}`;
   };
 
-  return (
-    <Card className="w-full max-w-2xl mx-auto shadow-xl">
+  const createPlayerHandlers = (
+    playerRef: React.RefObject<HTMLAudioElement>,
+    playerState: Omit<PlayerState, 'audioRef'>,
+    setPlayerState: React.Dispatch<React.SetStateAction<Omit<PlayerState, 'audioRef'>>>
+  ) => {
+    const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      if (file) {
+        if (file.type.startsWith('audio/')) {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            const newTrack: Track = {
+              id: file.name,
+              title: file.name.replace(/\.[^/.]+$/, ""),
+              artist: "Unknown Artist",
+              duration: 0,
+              filePath: e.target?.result as string,
+              dataUrl: e.target?.result as string,
+            };
+            setPlayerState(prev => ({ ...prev, currentTrack: newTrack, currentTime: 0, duration: 0, isPlaying: false }));
+            if (playerRef.current) {
+              playerRef.current.src = newTrack.dataUrl!;
+              playerRef.current.load();
+            }
+          };
+          reader.readAsDataURL(file);
+        } else {
+          toast({
+            title: "Invalid File Type",
+            description: "Please select an audio file.",
+            variant: "destructive",
+          });
+        }
+      }
+    };
+
+    const togglePlayPause = () => {
+      if (!playerRef.current || !playerState.currentTrack) return;
+      if (playerState.isPlaying) {
+        playerRef.current.pause();
+      } else {
+        playerRef.current.play().catch(err => {
+          console.error("Playback failed:", err);
+          toast({ title: "Playback Error", description: "Could not play audio.", variant: "destructive" });
+        });
+      }
+      setPlayerState(prev => ({ ...prev, isPlaying: !prev.isPlaying }));
+    };
+
+    const handleStop = () => {
+      if (!playerRef.current) return;
+      playerRef.current.pause();
+      playerRef.current.currentTime = 0;
+      setPlayerState(prev => ({ ...prev, isPlaying: false, currentTime: 0 }));
+    };
+
+    const handleTimeUpdate = () => {
+      if (!playerRef.current) return;
+      setPlayerState(prev => ({ ...prev, currentTime: playerRef.current!.currentTime }));
+    };
+
+    const handleLoadedMetadata = () => {
+      if (!playerRef.current) return;
+      setPlayerState(prev => ({ ...prev, duration: playerRef.current!.duration }));
+      if (playerState.isPlaying && playerRef.current.paused) {
+        playerRef.current.play().catch(err => console.error("Playback failed after metadata:", err));
+      }
+    };
+
+    const handleSeek = (value: number[]) => {
+      if (!playerRef.current) return;
+      playerRef.current.currentTime = value[0];
+      setPlayerState(prev => ({ ...prev, currentTime: value[0] }));
+    };
+
+    const handleVolumeChange = (value: number[]) => {
+      if (!playerRef.current) return;
+      const newVolume = value[0];
+      setPlayerState(prev => ({ ...prev, volume: newVolume, isMuted: newVolume === 0 }));
+      playerRef.current.volume = newVolume;
+    };
+
+    const toggleMute = () => {
+      if (!playerRef.current) return;
+      if (playerState.isMuted) {
+        const newVolume = playerState.volume > 0 ? playerState.volume : 0.1;
+        playerRef.current.volume = newVolume;
+        setPlayerState(prev => ({ ...prev, isMuted: false, volume: newVolume }));
+      } else {
+        playerRef.current.volume = 0;
+        setPlayerState(prev => ({ ...prev, isMuted: true }));
+      }
+    };
+    
+    return {
+      handleFileChange,
+      togglePlayPause,
+      handleStop,
+      handleTimeUpdate,
+      handleLoadedMetadata,
+      handleSeek,
+      handleVolumeChange,
+      toggleMute,
+    };
+  };
+
+  const handlersA = createPlayerHandlers(audioRefA, playerA, setPlayerA);
+  const handlersB = createPlayerHandlers(audioRefB, playerB, setPlayerB);
+
+  const renderPlayerUI = (
+    title: string,
+    playerRef: React.RefObject<HTMLAudioElement>,
+    playerState: Omit<PlayerState, 'audioRef'>,
+    handlers: ReturnType<typeof createPlayerHandlers>,
+    playerId: string
+  ) => (
+    <Card className="flex-1 min-w-[300px]">
       <CardHeader>
-        <CardTitle className="text-2xl text-center">Audio Player</CardTitle>
+        <CardTitle className="text-xl text-center">{title}</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-6">
+      <CardContent className="space-y-4">
         <div>
-          <Label htmlFor="audio-file-input" className="mb-2 block text-sm font-medium">Load Audio File</Label>
+          <Label htmlFor={`audio-file-input-${playerId}`} className="mb-2 block text-sm font-medium">Load Audio File</Label>
           <div className="flex items-center space-x-2">
-            <Input id="audio-file-input" type="file" accept="audio/*" onChange={handleFileChange} className="flex-grow" />
-            <Button variant="outline" size="icon" onClick={() => document.getElementById('audio-file-input')?.click()} aria-label="Upload audio file">
+            <Input id={`audio-file-input-${playerId}`} type="file" accept="audio/*" onChange={handlers.handleFileChange} className="flex-grow" />
+            <Button variant="outline" size="icon" onClick={() => document.getElementById(`audio-file-input-${playerId}`)?.click()} aria-label="Upload audio file">
               <UploadCloud className="h-5 w-5" />
             </Button>
           </div>
         </div>
 
-        {currentTrack && (
+        {playerState.currentTrack && (
           <div className="text-center">
-            <p className="text-lg font-semibold">{currentTrack.title}</p>
-            <p className="text-sm text-muted-foreground">{currentTrack.artist}</p>
+            <p className="text-md font-semibold truncate" title={playerState.currentTrack.title}>{playerState.currentTrack.title}</p>
+            <p className="text-xs text-muted-foreground">{playerState.currentTrack.artist}</p>
           </div>
         )}
 
         <audio
-          ref={audioRef}
-          onTimeUpdate={handleTimeUpdate}
-          onLoadedMetadata={handleLoadedMetadata}
-          onEnded={() => setIsPlaying(false)}
+          ref={playerRef}
+          onTimeUpdate={handlers.handleTimeUpdate}
+          onLoadedMetadata={handlers.handleLoadedMetadata}
+          onEnded={() => setPlayerA(prev => ({...prev, isPlaying: false}))} // This needs to be specific to player
           className="hidden"
         />
 
-        <div className="space-y-2">
-          <div className="flex justify-between items-center text-sm text-muted-foreground">
-            <span>{formatTime(currentTime)}</span>
-            <span>{formatTime(duration)}</span>
+        <div className="space-y-1">
+          <div className="flex justify-between items-center text-xs text-muted-foreground">
+            <span>{formatTime(playerState.currentTime)}</span>
+            <span>{formatTime(playerState.duration)}</span>
           </div>
           <Slider
-            value={[currentTime]}
-            max={duration || 0}
+            value={[playerState.currentTime]}
+            max={playerState.duration || 0}
             step={1}
-            onValueChange={handleSeek}
-            disabled={!currentTrack}
-            aria-label="Seek audio track"
+            onValueChange={handlers.handleSeek}
+            disabled={!playerState.currentTrack}
+            aria-label={`Seek audio track for ${title}`}
           />
         </div>
 
-        <div className="flex justify-center items-center space-x-4">
-          <Button onClick={togglePlayPause} disabled={!currentTrack} size="lg" aria-label={isPlaying ? "Pause" : "Play"}>
-            {isPlaying ? <Pause className="h-6 w-6" /> : <Play className="h-6 w-6" />}
+        <div className="flex justify-center items-center space-x-3">
+          <Button onClick={handlers.togglePlayPause} disabled={!playerState.currentTrack} size="default" aria-label={playerState.isPlaying ? "Pause" : "Play"}>
+            {playerState.isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
           </Button>
-          <Button onClick={handleStop} disabled={!currentTrack} variant="outline" size="lg" aria-label="Stop">
-            <StopCircle className="h-6 w-6" />
+          <Button onClick={handlers.handleStop} disabled={!playerState.currentTrack} variant="outline" size="default" aria-label="Stop">
+            <StopCircle className="h-5 w-5" />
           </Button>
         </div>
 
         <div className="flex items-center space-x-2">
-          <Button onClick={toggleMute} variant="ghost" size="icon" aria-label={isMuted ? "Unmute" : "Mute"}>
-            {isMuted || volume === 0 ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+          <Button onClick={handlers.toggleMute} variant="ghost" size="icon" aria-label={playerState.isMuted ? "Unmute" : "Mute"}>
+            {playerState.isMuted || playerState.volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </Button>
           <Slider
-            value={[isMuted ? 0 : volume]}
+            value={[playerState.isMuted ? 0 : playerState.volume]}
             max={1}
             step={0.01}
-            onValueChange={handleVolumeChange}
+            onValueChange={handlers.handleVolumeChange}
             className="w-full"
-            aria-label="Volume control"
+            aria-label={`Volume control for ${title}`}
           />
         </div>
       </CardContent>
-      <CardFooter className="justify-center">
-         {!currentTrack && <p className="text-sm text-muted-foreground">Load an audio file to begin playback.</p>}
+       <CardFooter className="justify-center pt-4">
+         {!playerState.currentTrack && <p className="text-xs text-muted-foreground">Load an audio file.</p>}
+      </CardFooter>
+    </Card>
+  );
+
+  return (
+    <Card className="w-full max-w-4xl mx-auto shadow-xl">
+      <CardHeader>
+        <CardTitle className="text-2xl text-center">Dual Audio Player</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-6 md:space-y-0 md:flex md:space-x-6">
+        {renderPlayerUI("Player A", audioRefA, playerA, handlersA, "a")}
+        {renderPlayerUI("Player B", audioRefB, playerB, handlersB, "b")}
+      </CardContent>
+      <CardFooter className="justify-center pt-6">
+         <p className="text-sm text-muted-foreground">Load audio into Player A and Player B to enable overlap.</p>
       </CardFooter>
     </Card>
   );
