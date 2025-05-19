@@ -1,6 +1,7 @@
 "use client";
 
-import type { ChangeEvent, useRef, useState, SyntheticEvent } from 'react';
+import type { ChangeEvent, SyntheticEvent } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
