@@ -19,8 +19,8 @@ interface PlayerSpecificState {
   duration: number;
   volume: number;
   isMuted: boolean;
-  outroEndTime: number; // Specific to Player A for triggering Player B
-  autoStartedByA: boolean; // Specific to Player B
+  outroEndTime?: number; // Specific to Player A for triggering Player B. Optional for B.
+  autoStartedByA: boolean; 
 }
 
 interface PlayerState {
@@ -46,7 +46,7 @@ export default function AudioPlayer() {
   };
 
   const [playerAState, setPlayerAState] = useState<PlayerSpecificState>({ ...initialPlayerSpecificState });
-  const [playerBState, setPlayerBState] = useState<PlayerSpecificState>({ ...initialPlayerSpecificState, outroEndTime: undefined }); // outroEndTime not used for B
+  const [playerBState, setPlayerBState] = useState<PlayerSpecificState>({ ...initialPlayerSpecificState, outroEndTime: undefined });
 
   const formatTime = (time: number) => {
     if (isNaN(time) || time === Infinity) return "0:00";
@@ -60,11 +60,10 @@ export default function AudioPlayer() {
     playerState: PlayerSpecificState,
     setPlayerState: React.Dispatch<React.SetStateAction<PlayerSpecificState>>,
     isPlayerA: boolean = false,
-    // For Player A to trigger Player B
     otherPlayerRef?: React.RefObject<HTMLAudioElement>,
     otherPlayerState?: PlayerSpecificState,
     setOtherPlayerState?: React.Dispatch<React.SetStateAction<PlayerSpecificState>>,
-    otherPlayerHandlers?: any // simplified type for other player's handlers
+    otherPlayerHandlers?: any 
   ) => {
     const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
@@ -76,7 +75,7 @@ export default function AudioPlayer() {
               id: file.name,
               title: file.name.replace(/\.[^/.]+$/, ""),
               artist: "Unknown Artist",
-              duration: 0, // Will be updated onLoadedMetadata
+              duration: 0, 
               filePath: e.target?.result as string,
               dataUrl: e.target?.result as string,
             };
@@ -86,14 +85,13 @@ export default function AudioPlayer() {
               currentTime: 0, 
               duration: 0, 
               isPlaying: false,
-              outroEndTime: isPlayerA ? 0 : undefined, // Reset outro time for Player A
-              autoStartedByA: !isPlayerA ? false : prev.autoStartedByA, // Reset autoStart for Player B
+              outroEndTime: isPlayerA ? 0 : undefined, 
+              autoStartedByA: !isPlayerA ? false : prev.autoStartedByA, 
             }));
             if (playerRef.current) {
               playerRef.current.src = newTrack.dataUrl!;
-              playerRef.current.load(); // Important to load the new source
+              playerRef.current.load(); 
             }
-            // If Player A loads a new file, ensure Player B can be auto-started again
             if (isPlayerA && setOtherPlayerState) {
               setOtherPlayerState(prev => ({ ...prev, autoStartedByA: false }));
             }
@@ -130,17 +128,18 @@ export default function AudioPlayer() {
         ...prev, 
         isPlaying: false, 
         currentTime: 0,
-        autoStartedByA: !isPlayerA ? false : prev.autoStartedByA // Reset for Player B if stopped
+        autoStartedByA: !isPlayerA ? false : prev.autoStartedByA 
       }));
     };
 
     const handleTimeUpdate = () => {
       if (!playerRef.current) return;
-      setPlayerState(prev => ({ ...prev, currentTime: playerRef.current!.currentTime }));
+      const currentTime = playerRef.current.currentTime;
+      setPlayerState(prev => ({ ...prev, currentTime }));
 
-      if (isPlayerA && playerState.outroEndTime > 0 && playerRef.current.currentTime >= playerState.outroEndTime) {
+      if (isPlayerA && playerState.outroEndTime && playerState.outroEndTime > 0 && currentTime >= playerState.outroEndTime) {
         if (otherPlayerRef?.current && otherPlayerState?.currentTrack && !otherPlayerState.isPlaying && !otherPlayerState.autoStartedByA && otherPlayerHandlers) {
-          otherPlayerHandlers.togglePlayPause(); // Start Player B
+          otherPlayerHandlers.togglePlayPause(); 
           if(setOtherPlayerState) {
             setOtherPlayerState(prev => ({ ...prev, autoStartedByA: true }));
           }
@@ -158,8 +157,9 @@ export default function AudioPlayer() {
 
     const handleSeek = (value: number[]) => {
       if (!playerRef.current || !playerState.currentTrack) return;
-      playerRef.current.currentTime = value[0];
-      setPlayerState(prev => ({ ...prev, currentTime: value[0] }));
+      const newTime = value[0];
+      playerRef.current.currentTime = newTime;
+      setPlayerState(prev => ({ ...prev, currentTime: newTime }));
     };
 
     const handleVolumeChange = (value: number[]) => {
@@ -172,7 +172,7 @@ export default function AudioPlayer() {
     const toggleMute = () => {
       if (!playerRef.current) return;
       if (playerState.isMuted) {
-        const newVolume = playerState.volume > 0 ? playerState.volume : 0.1; // Ensure volume is not 0 if unmuting
+        const newVolume = playerState.volume > 0 ? playerState.volume : 0.1; 
         playerRef.current.volume = newVolume;
         setPlayerState(prev => ({ ...prev, isMuted: false, volume: newVolume }));
       } else {
@@ -186,9 +186,9 @@ export default function AudioPlayer() {
       let time = parseFloat(event.target.value);
       if (isNaN(time)) time = 0;
       if (playerState.duration > 0) {
-        time = Math.min(time, playerState.duration); // Cap at duration
+        time = Math.min(time, playerState.duration); 
       }
-      time = Math.max(0, time); // Ensure non-negative
+      time = Math.max(0, time); 
       setPlayerState(prev => ({ ...prev, outroEndTime: time }));
     };
     
@@ -205,7 +205,7 @@ export default function AudioPlayer() {
     };
   };
 
-  const handlersB = createPlayerHandlers(audioRefB, playerBState, setPlayerBState);
+  const handlersB = createPlayerHandlers(audioRefB, playerBState, setPlayerBState, false);
   const handlersA = createPlayerHandlers(audioRefA, playerAState, setPlayerAState, true, audioRefB, playerBState, setPlayerBState, handlersB);
 
 
@@ -294,23 +294,23 @@ export default function AudioPlayer() {
                 id={`outro-end-time-${playerId}`} 
                 type="number" 
                 step="0.1" 
-                value={playerState.outroEndTime === undefined ? '' : playerState.outroEndTime}
+                value={playerState.outroEndTime || ''} // Updated to handle 0 correctly as empty string initially
                 onChange={handlers.handleOutroEndTimeChange} 
                 className="flex-grow"
                 placeholder="e.g., 175.5"
                 disabled={!playerState.currentTrack || playerState.duration === 0}
               />
             </div>
-             {playerState.outroEndTime > 0 && playerState.duration > 0 && playerState.outroEndTime > playerState.duration && (
+             {playerState.outroEndTime && playerState.duration > 0 && playerState.outroEndTime > playerState.duration && (
               <p className="text-xs text-destructive mt-1">Outro time cannot exceed track duration.</p>
             )}
           </div>
         )}
 
       </CardContent>
-       <CardFooter className="justify-center pt-4 min-h-[36px]"> {/* Added min-height */}
+       <CardFooter className="justify-center pt-4 min-h-[36px]"> 
          {!playerState.currentTrack && <p className="text-xs text-muted-foreground">Load an audio file.</p>}
-         {isPlayerA && playerState.currentTrack && playerState.outroEndTime > 0 && (
+         {isPlayerA && playerState.currentTrack && playerState.outroEndTime && playerState.outroEndTime > 0 && (
            <p className="text-xs text-muted-foreground">Player B starts at {formatTime(playerState.outroEndTime)}.</p>
          )}
          {!isPlayerA && playerState.autoStartedByA && (
@@ -335,4 +335,3 @@ export default function AudioPlayer() {
     </Card>
   );
 }
-
