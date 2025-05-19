@@ -2,15 +2,18 @@
 "use client";
 
 import type { ChangeEvent } from 'react';
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
+import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { Play, Pause, StopCircle, Volume2, VolumeX, UploadCloud, TimerOff } from 'lucide-react';
+import { Play, Pause, StopCircle, Volume2, VolumeX, UploadCloud, TimerOff, Waves } from 'lucide-react';
 import type { Track } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
+
+const LOCAL_STORAGE_PLAYER_SEGUE_KEY = 'radioAutomator_playerSegueData';
 
 interface PlayerSpecificState {
   currentTrack: Track | null;
@@ -19,7 +22,7 @@ interface PlayerSpecificState {
   duration: number;
   volume: number;
   isMuted: boolean;
-  outroEndTime?: number; // Specific to Player A for triggering Player B. Optional for B.
+  outroEndTime?: number; 
   autoStartedByA: boolean; 
 }
 
@@ -48,6 +51,24 @@ export default function AudioPlayer() {
   const [playerAState, setPlayerAState] = useState<PlayerSpecificState>({ ...initialPlayerSpecificState });
   const [playerBState, setPlayerBState] = useState<PlayerSpecificState>({ ...initialPlayerSpecificState, outroEndTime: undefined });
 
+  // Effect for Player A to save outroEndTime to localStorage
+  useEffect(() => {
+    if (playerAState.currentTrack && typeof playerAState.outroEndTime === 'number') {
+      try {
+        const existingDataString = localStorage.getItem(LOCAL_STORAGE_PLAYER_SEGUE_KEY);
+        const existingData = existingDataString ? JSON.parse(existingDataString) : {};
+        const newData = {
+          ...existingData,
+          [playerAState.currentTrack.id]: { outroEndTime: playerAState.outroEndTime },
+        };
+        localStorage.setItem(LOCAL_STORAGE_PLAYER_SEGUE_KEY, JSON.stringify(newData));
+      } catch (e) {
+        console.error("Error saving Player A outroEndTime to localStorage:", e);
+      }
+    }
+  }, [playerAState.outroEndTime, playerAState.currentTrack]);
+
+
   const formatTime = (time: number) => {
     if (isNaN(time) || time === Infinity) return "0:00";
     const minutes = Math.floor(time / 60);
@@ -72,22 +93,40 @@ export default function AudioPlayer() {
           const reader = new FileReader();
           reader.onload = (e) => {
             const newTrack: Track = {
-              id: file.name,
+              id: file.name, // Using file.name as ID for localStorage key
               title: file.name.replace(/\.[^/.]+$/, ""),
               artist: "Unknown Artist",
               duration: 0, 
               filePath: e.target?.result as string,
               dataUrl: e.target?.result as string,
             };
+
+            let loadedOutroEndTime = 0;
+            if (isPlayerA) {
+              try {
+                const allSegueDataString = localStorage.getItem(LOCAL_STORAGE_PLAYER_SEGUE_KEY);
+                if (allSegueDataString) {
+                  const allSegueData = JSON.parse(allSegueDataString);
+                  const fileSegueData = allSegueData[newTrack.id];
+                  if (fileSegueData && typeof fileSegueData.outroEndTime === 'number') {
+                    loadedOutroEndTime = fileSegueData.outroEndTime;
+                  }
+                }
+              } catch (e) {
+                console.error("Error reading Player A outroEndTime from localStorage:", e);
+              }
+            }
+            
             setPlayerState(prev => ({ 
               ...prev, 
               currentTrack: newTrack, 
               currentTime: 0, 
               duration: 0, 
               isPlaying: false,
-              outroEndTime: isPlayerA ? 0 : undefined, 
+              outroEndTime: isPlayerA ? loadedOutroEndTime : undefined, 
               autoStartedByA: !isPlayerA ? false : prev.autoStartedByA, 
             }));
+
             if (playerRef.current) {
               playerRef.current.src = newTrack.dataUrl!;
               playerRef.current.load(); 
@@ -149,9 +188,14 @@ export default function AudioPlayer() {
 
     const handleLoadedMetadata = () => {
       if (!playerRef.current) return;
-      setPlayerState(prev => ({ ...prev, duration: playerRef.current!.duration }));
+      const duration = playerRef.current!.duration;
+      setPlayerState(prev => ({ ...prev, duration: duration }));
       if (playerState.isPlaying && playerRef.current.paused) {
         playerRef.current.play().catch(err => console.error("Playback failed after metadata:", err));
+      }
+       // Re-validate outroEndTime if it was loaded before duration was known
+      if (isPlayerA && playerState.outroEndTime && duration > 0 && playerState.outroEndTime > duration) {
+        setPlayerState(prev => ({ ...prev, outroEndTime: duration }));
       }
     };
 
@@ -184,11 +228,14 @@ export default function AudioPlayer() {
     const handleOutroEndTimeChange = (event: ChangeEvent<HTMLInputElement>) => {
       if (!isPlayerA || !playerState.currentTrack) return;
       let time = parseFloat(event.target.value);
-      if (isNaN(time)) time = 0;
+      if (isNaN(time)) time = 0; // Default to 0 if input is invalid
+      
+      // Ensure time is within valid bounds (0 to duration)
+      time = Math.max(0, time);
       if (playerState.duration > 0) {
-        time = Math.min(time, playerState.duration); 
+        time = Math.min(time, playerState.duration);
       }
-      time = Math.max(0, time); 
+      
       setPlayerState(prev => ({ ...prev, outroEndTime: time }));
     };
     
@@ -217,11 +264,11 @@ export default function AudioPlayer() {
     playerId: string,
     isPlayerA: boolean = false
   ) => (
-    <Card className="flex-1 min-w-[300px] md:min-w-[350px] shadow-md">
+    <Card className="flex-1 min-w-[300px] md:min-w-[380px] shadow-md flex flex-col">
       <CardHeader>
         <CardTitle className="text-xl text-center">{title}</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 flex-grow">
         <div>
           <Label htmlFor={`audio-file-input-${playerId}`} className="mb-2 block text-sm font-medium">Load Audio File</Label>
           <div className="flex items-center space-x-2">
@@ -261,6 +308,26 @@ export default function AudioPlayer() {
             aria-label={`Seek audio track for ${title}`}
           />
         </div>
+        
+        {/* Waveform Placeholder */}
+        <div className="bg-muted/50 rounded-lg p-2 flex items-center justify-center min-h-[60px] my-3">
+          {playerState.currentTrack ? (
+            <Image
+              src={`https://placehold.co/600x100.png/E0E0E0/B0B0B0?text=Waveform+${playerId.toUpperCase()}`}
+              alt={`Waveform placeholder for ${title}`}
+              width={600}
+              height={100}
+              className="rounded-md w-full h-auto max-h-[80px] object-contain"
+              data-ai-hint="waveform audio"
+            />
+          ) : (
+            <div className="text-center text-muted-foreground text-sm">
+              <Waves className="h-8 w-8 mx-auto mb-1" />
+              <p>Load audio to see waveform</p>
+            </div>
+          )}
+        </div>
+
 
         <div className="flex justify-center items-center space-x-3">
           <Button onClick={handlers.togglePlayPause} disabled={!playerState.currentTrack} size="default" aria-label={playerState.isPlaying ? "Pause" : "Play"}>
@@ -294,21 +361,21 @@ export default function AudioPlayer() {
                 id={`outro-end-time-${playerId}`} 
                 type="number" 
                 step="0.1" 
-                value={playerState.outroEndTime || ''} // Updated to handle 0 correctly as empty string initially
+                value={playerState.outroEndTime === undefined || playerState.outroEndTime === null ? '' : playerState.outroEndTime}
                 onChange={handlers.handleOutroEndTimeChange} 
                 className="flex-grow"
                 placeholder="e.g., 175.5"
                 disabled={!playerState.currentTrack || playerState.duration === 0}
               />
             </div>
-             {playerState.outroEndTime && playerState.duration > 0 && playerState.outroEndTime > playerState.duration && (
-              <p className="text-xs text-destructive mt-1">Outro time cannot exceed track duration.</p>
+             {playerState.outroEndTime !== undefined && playerState.duration > 0 && playerState.outroEndTime > playerState.duration && (
+              <p className="text-xs text-destructive mt-1">Outro time cannot exceed track duration ({formatTime(playerState.duration)}).</p>
             )}
           </div>
         )}
 
       </CardContent>
-       <CardFooter className="justify-center pt-4 min-h-[36px]"> 
+       <CardFooter className="justify-center pt-4 min-h-[52px] mt-auto"> 
          {!playerState.currentTrack && <p className="text-xs text-muted-foreground">Load an audio file.</p>}
          {isPlayerA && playerState.currentTrack && playerState.outroEndTime && playerState.outroEndTime > 0 && (
            <p className="text-xs text-muted-foreground">Player B starts at {formatTime(playerState.outroEndTime)}.</p>
@@ -321,7 +388,7 @@ export default function AudioPlayer() {
   );
 
   return (
-    <Card className="w-full max-w-4xl xl:max-w-5xl mx-auto shadow-xl">
+    <Card className="w-full max-w-4xl xl:max-w-6xl mx-auto shadow-xl"> {/* Increased max-width */}
       <CardHeader>
         <CardTitle className="text-2xl text-center">Dual Audio Player</CardTitle>
       </CardHeader>
@@ -330,8 +397,9 @@ export default function AudioPlayer() {
         {renderPlayerUI("Player B", audioRefB, playerBState, handlersB, "b", false)}
       </CardContent>
       <CardFooter className="justify-center pt-6">
-         <p className="text-sm text-muted-foreground">Load audio into both players. Set "Outro End Time" for Player A to enable auto-start for Player B.</p>
+         <p className="text-sm text-muted-foreground">Load audio. Set "Outro End Time" for Player A to auto-start Player B. Outro time is saved per file for Player A.</p>
       </CardFooter>
     </Card>
   );
 }
+
