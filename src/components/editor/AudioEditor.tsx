@@ -1,7 +1,8 @@
+
 "use client";
 
 import type { ChangeEvent } from 'react';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,8 +10,11 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import type { AudioFile, Marker } from '@/lib/types';
-import { Waves, PlusCircle, Trash2, Tag, UploadCloud } from 'lucide-react';
+import type { DetectSeguePointsOutput } from '@/ai/flows/auto-segue-points';
+import { Waves, PlusCircle, Trash2, Tag, UploadCloud, SparklesIcon } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+
+const LOCAL_STORAGE_KEY_AUTO_SEGUE = 'radioAutomator_autoSegueData';
 
 export default function AudioEditor() {
   const [audioFile, setAudioFile] = useState<AudioFile | null>(null);
@@ -22,6 +26,35 @@ export default function AudioEditor() {
 
   const [newMarkerTime, setNewMarkerTime] = useState('');
   const [newMarkerLabel, setNewMarkerLabel] = useState('');
+
+  const [aiSeguePoints, setAiSeguePoints] = useState<DetectSeguePointsOutput | null>(null);
+  const [aiPointsApplied, setAiPointsApplied] = useState(false);
+
+  useEffect(() => {
+    if (audioFile?.name) {
+      try {
+        const allSegueDataString = localStorage.getItem(LOCAL_STORAGE_KEY_AUTO_SEGUE);
+        if (allSegueDataString) {
+          const allSegueData = JSON.parse(allSegueDataString);
+          const fileSegueData = allSegueData[audioFile.name];
+          if (fileSegueData) {
+            setAiSeguePoints(fileSegueData);
+            setAiPointsApplied(false); // Reset applied state for new file or re-load
+          } else {
+            setAiSeguePoints(null);
+          }
+        } else {
+          setAiSeguePoints(null);
+        }
+      } catch (e) {
+        console.error("Error reading AI segue points from localStorage:", e);
+        setAiSeguePoints(null);
+      }
+    } else {
+      setAiSeguePoints(null);
+    }
+  }, [audioFile]);
+
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -41,17 +74,15 @@ export default function AudioEditor() {
             audioRef.current.onloadedmetadata = () => {
               if(audioRef.current) {
                 setAudioFile(prev => prev ? {...prev, duration: audioRef.current!.duration} : null);
-                // Default fade out to near end if not set, or if longer than duration
-                if(fadeOutTime === 0 || fadeOutTime > audioRef.current!.duration) {
-                  setFadeOutTime(Math.max(0, audioRef.current!.duration - 5)); // e.g., 5s before end
+                if(fadeOutTime === 0 || (audioRef.current.duration > 0 && fadeOutTime > audioRef.current!.duration)) {
+                  setFadeOutTime(Math.max(0, audioRef.current!.duration - 5)); 
                 }
               }
             };
           }
-          // Reset editor state for new file
           setMarkers([]);
           setFadeInTime(0);
-          // Fade out time will be set onloadedmetadata
+          // aiSeguePoints will be checked by useEffect
         };
         reader.readAsDataURL(file);
       } else {
@@ -64,7 +95,17 @@ export default function AudioEditor() {
     }
   };
   
-  const addMarker = () => {
+  const addMarkerToList = (time: number, label: string, type: Marker['type']) => {
+    const newMarker: Marker = {
+      id: `marker-${type}-${Date.now()}`,
+      time,
+      label,
+      type,
+    };
+    setMarkers(prevMarkers => [...prevMarkers, newMarker].sort((a, b) => a.time - b.time));
+  };
+  
+  const addManualMarker = () => {
     const time = parseFloat(newMarkerTime);
     if (isNaN(time) || time < 0 || (audioFile?.duration && time > audioFile.duration)) {
       toast({ title: "Invalid Marker Time", description: "Please enter a valid time within the audio duration.", variant: "destructive" });
@@ -74,14 +115,7 @@ export default function AudioEditor() {
       toast({ title: "Invalid Marker Label", description: "Please enter a label for the marker.", variant: "destructive" });
       return;
     }
-
-    const newMarker: Marker = {
-      id: `marker-${Date.now()}`,
-      time,
-      label: newMarkerLabel,
-      type: 'segue', // Default type
-    };
-    setMarkers([...markers, newMarker].sort((a, b) => a.time - b.time));
+    addMarkerToList(time, newMarkerLabel, 'segue'); // Default type for manual markers
     setNewMarkerTime('');
     setNewMarkerLabel('');
     toast({ title: "Marker Added", description: `Marker "${newMarkerLabel}" at ${time}s.` });
@@ -91,6 +125,36 @@ export default function AudioEditor() {
     setMarkers(markers.filter(marker => marker.id !== id));
     toast({ title: "Marker Removed", variant: "destructive" });
   };
+
+  const applyAiSegueMarkers = () => {
+    if (!aiSeguePoints) return;
+
+    const pointsToApply = [
+      { time: aiSeguePoints.introStart, label: 'AI Intro Start', type: 'intro-start' as Marker['type'] },
+      { time: aiSeguePoints.introEnd, label: 'AI Intro End', type: 'intro-end' as Marker['type'] },
+      { time: aiSeguePoints.outroStart, label: 'AI Outro Start', type: 'outro-start' as Marker['type'] },
+      { time: aiSeguePoints.outroEnd, label: 'AI Outro End', type: 'outro-end' as Marker['type'] },
+    ];
+
+    let appliedCount = 0;
+    pointsToApply.forEach(point => {
+      // Check if a similar AI marker already exists to avoid duplicates if button is spammed
+      // Simple check based on type and time
+      const exists = markers.some(m => m.type === point.type && m.time === point.time && m.label.startsWith('AI'));
+      if (!exists) {
+        addMarkerToList(point.time, point.label, point.type);
+        appliedCount++;
+      }
+    });
+    
+    if (appliedCount > 0) {
+      toast({ title: "AI Markers Applied", description: `${appliedCount} AI-detected segue points added as markers.` });
+    } else {
+      toast({ title: "AI Markers Already Applied", description: `The AI markers seem to be already present.`, variant: "default" });
+    }
+    setAiPointsApplied(true); // Mark as applied to potentially disable button or change UI
+  };
+
 
   const handleFadeInTimeChange = (e: ChangeEvent<HTMLInputElement>) => {
     const time = parseFloat(e.target.value);
@@ -117,6 +181,7 @@ export default function AudioEditor() {
   };
   
   const formatTime = (seconds: number) => {
+    if (isNaN(seconds) || !isFinite(seconds)) return '0:00';
     const min = Math.floor(seconds / 60);
     const sec = Math.floor(seconds % 60).toString().padStart(2, '0');
     return `${min}:${sec}`;
@@ -166,6 +231,28 @@ export default function AudioEditor() {
                 </div>
               </div>
               <p className="text-xs text-muted-foreground text-center">Simulated fade points. Actual audio processing not implemented.</p>
+            
+              {aiSeguePoints && (
+                <Card className="mt-4 border-accent">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-lg flex items-center text-accent">
+                      <SparklesIcon className="mr-2 h-5 w-5" /> AI Segue Points Found
+                    </CardTitle>
+                    <CardDescription>
+                      AI-detected segue points are available for {audioFile.name}.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="text-sm space-y-1 pb-3">
+                    <p>Intro: {aiSeguePoints.introStart.toFixed(2)}s - {aiSeguePoints.introEnd.toFixed(2)}s</p>
+                    <p>Outro: {aiSeguePoints.outroStart.toFixed(2)}s - {aiSeguePoints.outroEnd.toFixed(2)}s</p>
+                  </CardContent>
+                  <CardFooter>
+                    <Button onClick={applyAiSegueMarkers} disabled={aiPointsApplied} className="w-full bg-accent hover:bg-accent/90 text-accent-foreground">
+                       {aiPointsApplied ? 'AI Markers Applied' : 'Apply AI Markers'}
+                    </Button>
+                  </CardFooter>
+                </Card>
+              )}
             </>
           )}
            {!audioFile && (
@@ -193,7 +280,7 @@ export default function AudioEditor() {
                 <Label htmlFor="marker-label">Label</Label>
                 <Input id="marker-label" type="text" placeholder="e.g., Segue Point 1" value={newMarkerLabel} onChange={(e) => setNewMarkerLabel(e.target.value)} />
               </div>
-              <Button onClick={addMarker} className="w-full">
+              <Button onClick={addManualMarker} className="w-full">
                 <PlusCircle className="mr-2 h-4 w-4" /> Add Marker
               </Button>
 
@@ -203,8 +290,8 @@ export default function AudioEditor() {
                     {markers.map(marker => (
                       <li key={marker.id} className="flex justify-between items-center p-2 bg-muted/50 rounded hover:bg-muted">
                         <div>
-                          <p className="font-medium">{marker.label}</p>
-                          <p className="text-xs text-muted-foreground">Time: {marker.time}s</p>
+                          <p className="font-medium">{marker.label} <span className="text-xs text-muted-foreground">({marker.type})</span></p>
+                          <p className="text-xs text-muted-foreground">Time: {formatTime(marker.time)}</p>
                         </div>
                         <Button variant="ghost" size="icon" onClick={() => removeMarker(marker.id)} aria-label="Remove marker">
                           <Trash2 className="h-4 w-4 text-destructive" />

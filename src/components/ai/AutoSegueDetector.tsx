@@ -1,3 +1,4 @@
+
 "use client";
 
 import type { ChangeEvent } from 'react';
@@ -6,9 +7,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Sparkles, UploadCloud, Loader2, AlertTriangle } from 'lucide-react';
+import { Sparkles, UploadCloud, Loader2, AlertTriangle, Save } from 'lucide-react';
 import { detectSeguePoints, type DetectSeguePointsInput, type DetectSeguePointsOutput } from '@/ai/flows/auto-segue-points';
 import { useToast } from '@/hooks/use-toast';
+
+const LOCAL_STORAGE_KEY = 'radioAutomator_autoSegueData';
 
 export default function AutoSegueDetector() {
   const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -17,6 +20,7 @@ export default function AutoSegueDetector() {
   const [results, setResults] = useState<DetectSeguePointsOutput | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
+  const [isSaved, setIsSaved] = useState(false);
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -25,6 +29,7 @@ export default function AutoSegueDetector() {
         setAudioFile(file);
         setResults(null);
         setError(null);
+        setIsSaved(false); // Reset saved state when new file is loaded
         const reader = new FileReader();
         reader.onload = (e) => {
           setAudioDataUri(e.target?.result as string);
@@ -51,6 +56,7 @@ export default function AutoSegueDetector() {
     setIsLoading(true);
     setError(null);
     setResults(null);
+    setIsSaved(false);
 
     try {
       const input: DetectSeguePointsInput = { audioDataUri };
@@ -63,6 +69,27 @@ export default function AutoSegueDetector() {
       toast({ title: "Detection Failed", description: err.message || "Could not detect segue points.", variant: "destructive" });
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleSaveForEditor = () => {
+    if (!results || !audioFile) {
+      toast({ title: "No Results", description: "Please detect segue points first.", variant: "destructive" });
+      return;
+    }
+    try {
+      const existingDataString = localStorage.getItem(LOCAL_STORAGE_KEY);
+      const existingData = existingDataString ? JSON.parse(existingDataString) : {};
+      const newData = {
+        ...existingData,
+        [audioFile.name]: results,
+      };
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(newData));
+      toast({ title: "Results Saved", description: `Segue points for ${audioFile.name} saved for Audio Editor.` });
+      setIsSaved(true);
+    } catch (e) {
+      console.error("Error saving to localStorage:", e);
+      toast({ title: "Save Failed", description: "Could not save segue points to local storage.", variant: "destructive" });
     }
   };
 
@@ -128,6 +155,12 @@ export default function AutoSegueDetector() {
                 <span>{results.outroEnd.toFixed(2)}s</span>
               </div>
             </CardContent>
+            <CardFooter>
+              <Button onClick={handleSaveForEditor} disabled={isSaved} className="w-full">
+                <Save className="mr-2 h-4 w-4" />
+                {isSaved ? 'Saved for Editor' : 'Save for Editor'}
+              </Button>
+            </CardFooter>
           </Card>
         )}
       </CardContent>
