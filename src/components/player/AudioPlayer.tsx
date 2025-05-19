@@ -313,7 +313,7 @@ export default function AudioPlayer() {
         <div className="bg-muted/50 rounded-lg p-2 flex items-center justify-center min-h-[60px] my-3">
           {playerState.currentTrack ? (
             <Image
-              src={`https://placehold.co/600x100.png/E0E0E0/B0B0B0?text=Waveform+${playerId.toUpperCase()}`}
+              src="https://placehold.co/600x100.png"
               alt={`Waveform placeholder for ${title}`}
               width={600}
               height={100}
@@ -361,7 +361,7 @@ export default function AudioPlayer() {
                 id={`outro-end-time-${playerId}`} 
                 type="number" 
                 step="0.1" 
-                value={playerState.outroEndTime === undefined || playerState.outroEndTime === null ? '' : playerState.outroEndTime}
+                value={playerState.outroEndTime === undefined || playerState.outroEndTime === null || playerState.outroEndTime === 0 ? '' : playerState.outroEndTime}
                 onChange={handlers.handleOutroEndTimeChange} 
                 className="flex-grow"
                 placeholder="e.g., 175.5"

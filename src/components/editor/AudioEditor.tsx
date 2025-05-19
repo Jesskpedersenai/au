@@ -212,7 +212,7 @@ export default function AudioEditor() {
               <p className="text-center font-medium">{audioFile.name} ({audioFile.duration ? formatTime(audioFile.duration) : 'Loading duration...'})</p>
               <div className="bg-muted rounded-lg p-4 flex items-center justify-center min-h-[200px]">
                 <Image
-                  src="https://placehold.co/800x200/E0E0E0/B0B0B0.png?text=Interactive+Waveform+Placeholder"
+                  src="https://placehold.co/800x200.png"
                   alt="Waveform placeholder"
                   width={800}
                   height={200}
@@ -316,3 +316,4 @@ export default function AudioEditor() {
     </div>
   );
 }
+
