@@ -8,6 +8,7 @@ import {
   ListMusic,
   Edit3,
   Sparkles,
+  Disc3,
 } from 'lucide-react';
 import {
   SidebarMenu,
@@ -22,6 +23,7 @@ const navItems = [
   { href: '/playlist-generator', label: 'Playlist Generator', icon: ListMusic },
   { href: '/audio-editor', label: 'Audio Editor', icon: Edit3 },
   { href: '/auto-segue', label: 'Auto Segue', icon: Sparkles },
+  { href: '/spinzr', label: 'Spinzr', icon: Disc3 },
 ];
 
 export function SidebarNav() {
